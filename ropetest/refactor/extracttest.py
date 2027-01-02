@@ -850,6 +850,32 @@ class ExtractMethodTest(unittest.TestCase):
         self.assertIn("def f(arg=ext()):", result)
         self.assertLess(result.index("def ext()"), result.index("def f("))
 
+    def test_extract_similar_in_comprehension_in_default(self):
+        code = dedent("""\
+            def f(arg=[1 + 2 for i in "ab"]):
+                return arg
+
+            def g():
+                return 1 + 2
+        """)
+        start = code.rindex("1 + 2")
+        result = self.do_extract_method(code, start, start + 5, "ext", similar=True)
+        self.assertIn('def f(arg=[ext() for i in "ab"]):', result)
+        self.assertLess(result.index("def ext()"), result.index("def f("))
+
+    def test_extract_similar_in_lambda_default_in_default(self):
+        code = dedent("""\
+            def f(arg=lambda value=1 + 2: value):
+                return arg()
+
+            def g():
+                return 1 + 2
+        """)
+        start = code.rindex("1 + 2")
+        result = self.do_extract_method(code, start, start + 5, "ext", similar=True)
+        self.assertIn("def f(arg=lambda value=ext(): value):", result)
+        self.assertLess(result.index("def ext()"), result.index("def f("))
+
     def test_extract_similar_default_before_decorators(self):
         code = dedent("""\
             @(

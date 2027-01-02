@@ -422,7 +422,8 @@ class _ExtractPerformer:
                     last_match_end = end
         collector.matches = matches
 
-    def _in_sibling_default(self, match, scope):
+    def _sibling_default_scope(self, match, scope):
+        """Return the scope to check for a match in a sibling's default, if any."""
         if (
             self.info.variable
             or not self.info.one_line
@@ -430,25 +431,31 @@ class _ExtractPerformer:
             or scope.parent is not self.info.new_name_scope
             or scope.parent.get_kind() == "Class"
         ):
-            return False
+            return None
 
-        def contains(node):
+        def find_scope(node, lookup_scope):
             if node is match.ast:
-                return True
-            # Don't bypass a name check across a nested expression scope.
+                return lookup_scope
+            # Nested expressions can still run during the def, but keep
+            # the original name check across an expression scope.
             if isinstance(
                 node,
                 (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp),
             ):
-                return False
-            return any(contains(child) for child in ast.iter_child_nodes(node))
+                lookup_scope = scope
+            for child in ast.iter_child_nodes(node):
+                found = find_scope(child, lookup_scope)
+                if found is not None:
+                    return found
+            return None
 
         args = scope.pyobject.get_ast().args
-        return any(
-            contains(default)
-            for default in chain(args.defaults, args.kw_defaults)
-            if default is not None
-        )
+        for default in chain(args.defaults, args.kw_defaults):
+            if default is not None:
+                found = find_scope(default, scope.parent)
+                if found is not None:
+                    return found
+        return None
 
     def _check_new_name_in_matches(self, collector):
         for match in collector.matches:
@@ -456,9 +463,10 @@ class _ExtractPerformer:
             scope = self.info.global_scope.get_inner_scope_for_line(lineno)
             # Defaults run when the def statement executes, before its
             # parameters exist. The body can start on the very same line.
-            if self._in_sibling_default(match, scope):
+            default_scope = self._sibling_default_scope(match, scope)
+            if default_scope is not None:
                 collector.matches_default = True
-                scope = scope.parent
+                scope = default_scope
             self.info.check_new_name_not_hidden(scope)
 
     @staticmethod
